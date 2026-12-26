@@ -113,6 +113,7 @@ kona_perf_config = {
     "CONFIG_MEM_SHARE_QMI_SERVICE": "m",
     "CONFIG_MFD_I2C_PMIC": "m",
     "CONFIG_MFD_SPMI_PMIC": "m",
+    "CONFIG_MI_THERMAL_MESSAGE": "m",
     "CONFIG_MHI_BUS": "m",
     "CONFIG_MHI_BUS_MISC": "y",
     "CONFIG_MHI_NETDEV": "m",

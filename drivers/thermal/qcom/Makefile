@@ -71,3 +71,4 @@ thermal-generic-adc-objs += ../thermal-generic-adc.o
 
 obj-$(CONFIG_QTI_AOP_REG_COOLING_DEVICE) += regulator_aop_cdev.o
 
+obj-$(CONFIG_MI_THERMAL_MESSAGE) += mi_thermal_message.o

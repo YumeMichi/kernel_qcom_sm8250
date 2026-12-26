@@ -416,3 +416,17 @@ def register_modules(registry):
             "drivers/thermal/qcom/regulator_aop_cdev.c",
         ],
     )
+
+    registry.register(
+        name = "drivers/thermal/qcom/mi_thermal_message",
+        out = "mi_thermal_message.ko",
+        config = "CONFIG_MI_THERMAL_MESSAGE",
+        srcs = [
+            # do not sort
+            "drivers/thermal/qcom/mi_thermal_message.c",
+        ],
+        deps = [
+            # do not sort
+            "drivers/soc/qcom/panel_event_notifier",
+        ],
+    )

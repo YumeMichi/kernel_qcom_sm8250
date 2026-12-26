@@ -299,3 +299,11 @@ config QTI_AOP_REG_COOLING_DEVICE
 	  device will be used by QTI chipset to place a floor voltage
 	  restriction at low temperatures. The cooling device will message
 	  the AOP using mail box to establish the floor voltage.
+
+config MI_THERMAL_MESSAGE
+	tristate "Xiaomi thermal message device"
+	depends on THERMAL && CPU_FREQ && DRM_PANEL && QCOM_PANEL_EVENT_NOTIFIER
+	help
+	  This provides /sys/class/thermal/thermal_message, through which the
+	  Xiaomi thermal daemon selects the thermal profile, limits the CPU
+	  frequency and follows the state of the screen.
