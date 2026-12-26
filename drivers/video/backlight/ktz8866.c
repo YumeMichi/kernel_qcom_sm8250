@@ -85,6 +85,34 @@ static unsigned int ktz8866_hbm_remap(unsigned int brightness)
 	return ktz8866_exp_remap[brightness];
 }
 
+/*
+ * Find the brightness that matches what the bootloader has programmed.
+ * Returns 0 when the backlight is off or cannot be read.
+ */
+static unsigned int ktz8866_boot_brightness(struct ktz8866 *ktz,
+					    unsigned int max_brightness)
+{
+	unsigned int en, lsb, msb, level, brightness;
+
+	if (regmap_read(ktz->regmap, BL_EN, &en) ||
+	    regmap_read(ktz->regmap, BL_BRT_LSB, &lsb) ||
+	    regmap_read(ktz->regmap, BL_BRT_MSB, &msb))
+		return 0;
+
+	level = (msb << 3) | (lsb & 0x7);
+	if (!(en & BL_EN_BIT) || !level)
+		return 0;
+
+	if (!ktz->hbm_remap)
+		return min(level, max_brightness);
+
+	for (brightness = 1; brightness < max_brightness; brightness++)
+		if (ktz8866_hbm_remap(brightness) >= level)
+			break;
+
+	return brightness;
+}
+
 static int ktz8866_backlight_update_status(struct backlight_device *backlight_dev)
 {
 	struct ktz8866 *ktz = bl_get_data(backlight_dev);
@@ -115,13 +143,15 @@ static const struct backlight_ops ktz8866_backlight_ops = {
 
 static void ktz8866_init(struct ktz8866 *ktz)
 {
+	/* Do not turn off a backlight that the bootloader left on */
+	unsigned int en = ktz->led_on ? BL_EN_BIT : 0;
 	unsigned int val = 0;
 
 	if (!of_property_read_u32(ktz->client->dev.of_node, "current-num-sinks", &val))
-		ktz8866_write(ktz, BL_EN, BIT(val) - 1);
+		ktz8866_write(ktz, BL_EN, en | (BIT(val) - 1));
 	else
 		/* Enable all 6 current sinks if the number of current sinks isn't specified. */
-		ktz8866_write(ktz, BL_EN, BIT(6) - 1);
+		ktz8866_write(ktz, BL_EN, en | (BIT(6) - 1));
 
 	if (!of_property_read_u32(ktz->client->dev.of_node, "kinetic,current-ramp-delay-ms", &val)) {
 		if (val <= 128)
@@ -179,6 +209,14 @@ static int ktz8866_probe(struct i2c_client *client)
 	props.brightness = DEFAULT_BRIGHTNESS;
 	if (!of_property_read_u32(client->dev.of_node, "default-brightness", &val))
 		props.brightness = min_t(u32, val, props.max_brightness);
+
+	/* Keep the brightness of the boot logo */
+	val = ktz8866_boot_brightness(ktz, props.max_brightness);
+	if (val) {
+		dev_info(&client->dev, "keeping boot brightness %u\n", val);
+		props.brightness = val;
+		ktz->led_on = true;
+	}
 	props.scale = BACKLIGHT_SCALE_LINEAR;
 
 	backlight_dev = devm_backlight_device_register(&client->dev, "ktz8866-backlight",
@@ -190,7 +228,8 @@ static int ktz8866_probe(struct i2c_client *client)
 	ktz8866_init(ktz);
 
 	i2c_set_clientdata(client, backlight_dev);
-	backlight_update_status(backlight_dev);
+	if (!ktz->led_on)
+		backlight_update_status(backlight_dev);
 
 	return 0;
 }
