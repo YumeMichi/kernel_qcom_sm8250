@@ -1429,6 +1429,10 @@ static int set_sdp_current(struct smb_charger *chg, int icl_ua)
 	u8 icl_options;
 	const struct apsd_result *apsd_result = smblib_get_apsd_result(chg);
 
+	/* The user allows 900mA from USB 2.0 ports */
+	if (READ_ONCE(chg->force_fast_charge) && icl_ua == USBIN_500MA)
+		icl_ua = USBIN_900MA;
+
 	/* power source is SDP */
 	switch (icl_ua) {
 	case USBIN_100MA:

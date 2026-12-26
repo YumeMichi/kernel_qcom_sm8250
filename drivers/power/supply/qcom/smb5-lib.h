@@ -384,6 +384,7 @@ enum pmic_type {
 
 struct smb_charger {
 	struct device		*dev;
+	bool			force_fast_charge;
 	char			*name;
 	struct regmap		*regmap;
 	struct smb_irq_info	*irq_info;

@@ -3137,6 +3137,55 @@ int smb5_extcon_init(struct smb_charger *chg)
 	return rc;
 }
 
+/* /sys/kernel/fast_charge/force_fast_charge, as the msm-4.19 kernel had it */
+static struct smb_charger *fast_charge_chg;
+static struct kobject *fast_charge_kobj;
+
+static ssize_t force_fast_charge_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%d\n", READ_ONCE(fast_charge_chg->force_fast_charge));
+}
+
+static ssize_t force_fast_charge_store(struct kobject *kobj,
+		struct kobj_attribute *attr, const char *buf, size_t count)
+{
+	bool val;
+	int rc;
+
+	rc = kstrtobool(buf, &val);
+	if (rc)
+		return rc;
+
+	WRITE_ONCE(fast_charge_chg->force_fast_charge, val);
+	return count;
+}
+
+static struct kobj_attribute force_fast_charge_attr =
+	__ATTR(force_fast_charge, 0664, force_fast_charge_show, force_fast_charge_store);
+
+static void smb5_create_fast_charge(struct smb_charger *chg)
+{
+	if (fast_charge_kobj)
+		return;
+
+	fast_charge_chg = chg;
+	fast_charge_kobj = kobject_create_and_add("fast_charge", kernel_kobj);
+	if (!fast_charge_kobj)
+		return;
+
+	if (sysfs_create_file(fast_charge_kobj, &force_fast_charge_attr.attr)) {
+		kobject_put(fast_charge_kobj);
+		fast_charge_kobj = NULL;
+	}
+}
+
+static void smb5_remove_fast_charge(void)
+{
+	kobject_put(fast_charge_kobj);
+	fast_charge_kobj = NULL;
+}
+
 static int smb5_probe(struct platform_device *pdev)
 {
 	struct smb5 *chip;
@@ -3316,6 +3365,7 @@ static int smb5_probe(struct platform_device *pdev)
 	}
 
 	smb5_create_debugfs(chip);
+	smb5_create_fast_charge(chg);
 
 	rc = sysfs_create_groups(&chg->dev->kobj, smb5_groups);
 	if (rc < 0) {
@@ -3336,6 +3386,7 @@ static int smb5_probe(struct platform_device *pdev)
 	return rc;
 
 free_irq:
+	smb5_remove_fast_charge();
 	smb5_free_interrupts(chg);
 cleanup:
 	smblib_deinit(chg);
@@ -3353,6 +3404,7 @@ void smb5_remove(struct platform_device *pdev)
 	smblib_masked_write(chg, USBIN_OPTIONS_1_CFG_REG,
 				BC1P2_SRC_DETECT_BIT, BC1P2_SRC_DETECT_BIT);
 
+	smb5_remove_fast_charge();
 	smb5_free_interrupts(chg);
 	smblib_deinit(chg);
 	sysfs_remove_groups(&chg->dev->kobj, smb5_groups);
