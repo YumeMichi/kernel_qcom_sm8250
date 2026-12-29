@@ -58,6 +58,62 @@ static struct memshare_child *memsh_child[MAX_CLIENTS];
 static struct mem_blocks memblock[MAX_CLIENTS];
 static uint32_t num_clients;
 
+/* Keep memshare independent of GKI-protected root-device helpers. */
+struct memshare_root_device {
+	struct device dev;
+	struct module *owner;
+};
+
+static void memshare_root_device_release(struct device *dev)
+{
+	kfree(container_of(dev, struct memshare_root_device, dev));
+}
+
+static struct device *memshare_root_device_register(const char *name)
+{
+	struct memshare_root_device *root;
+	int ret;
+
+	root = kzalloc(sizeof(*root), GFP_KERNEL);
+	if (!root)
+		return ERR_PTR(-ENOMEM);
+
+	ret = dev_set_name(&root->dev, "%s", name);
+	if (ret) {
+		kfree(root);
+		return ERR_PTR(ret);
+	}
+	root->dev.release = memshare_root_device_release;
+
+	ret = device_register(&root->dev);
+	if (ret) {
+		put_device(&root->dev);
+		return ERR_PTR(ret);
+	}
+
+	ret = sysfs_create_link(&root->dev.kobj, &THIS_MODULE->mkobj.kobj, "module");
+	if (ret) {
+		device_unregister(&root->dev);
+		return ERR_PTR(ret);
+	}
+	root->owner = THIS_MODULE;
+
+	return &root->dev;
+}
+
+static void memshare_root_device_unregister(struct device *dev)
+{
+	struct memshare_root_device *root;
+
+	if (!dev || IS_ERR(dev))
+		return;
+
+	root = container_of(dev, struct memshare_root_device, dev);
+	if (root->owner)
+		sysfs_remove_link(&root->dev.kobj, "module");
+	device_unregister(dev);
+}
+
 static inline bool is_shared_mapping(struct mem_blocks *mb)
 {
 	if (!mb)
@@ -185,7 +241,7 @@ static void memshare_collect_ssr_ramdump(int index)
 	}
 
 	if (!memblock[index].subdev) {
-		memblock[index].subdev = root_device_register(devm_kasprintf(memsh_drv->dev,
+		memblock[index].subdev = memshare_root_device_register(devm_kasprintf(memsh_drv->dev,
 			GFP_KERNEL, "memshare_client_id-%d", memblock[index].client_id));
 		if (IS_ERR(memblock[index].subdev)) {
 			dev_err(memsh_drv->dev,
@@ -999,7 +1055,7 @@ static int memshare_child_probe(struct platform_device *pdev)
 		}
 
 		if (memblock[num_clients].ssr_ramdump) {
-			memblock[num_clients].subdev = root_device_register(devm_kasprintf(
+			memblock[num_clients].subdev = memshare_root_device_register(devm_kasprintf(
 			    memsh_drv->dev, GFP_KERNEL, "memshare_client-%s", drv->client_name));
 
 			if (IS_ERR(memblock[num_clients].subdev))
@@ -1085,7 +1141,7 @@ static void memshare_remove(struct platform_device *pdev)
 		if (!memblock[i].subdev)
 			continue;
 
-		root_device_unregister(memblock[i].subdev);
+		memshare_root_device_unregister(memblock[i].subdev);
 	}
 }
 
